@@ -4,7 +4,7 @@
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：把已经退化成复读的 `reasoning` 块从**模型可见历史**里折叠掉，原文仍然完整保留在本地会话日志。
 
-> 这是公开版。默认 `dryRun: true`，先观察日志，确认判据适合你的模型和语言后再真正折叠。
+> **第一次使用请保持 `dryRun: true`，观察一天日志后再改成 `false`。** 公开配置默认就是 `true`；直接改成 `false` 会立即开始折叠。
 
 ## 它解决什么
 
