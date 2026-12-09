@@ -1,5 +1,7 @@
 # Superagent 工单骨架（DSH 插件）
 
+**[English](README.en.md) | 中文**
+
 把 superagent 的四块核心放进 DSH 内部，不装外部 worker、不跑定时扫描：
 
 1. **Ticket 状态机**：`queued → working → review → done`，异常走 `blocked / cancelled`。
