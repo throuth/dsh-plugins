@@ -1,0 +1,10 @@
+{
+  "name": "dsh-plugins",
+  "private": true,
+  "workspaces": [
+    "plugins/*"
+  ],
+  "scripts": {
+    "test": "node plugins/thinking-guard/tests/detect.mjs"
+  }
+}
