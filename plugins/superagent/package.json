@@ -1,0 +1,45 @@
+{
+  "name": "dsh-superagent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ticket state machine, router board, attention funnel, dual review and budget guard for DeepSeek Harness.",
+  "exports": {
+    ".": "./index.js",
+    "./lib/tickets": "./lib/tickets.js"
+  },
+  "files": [
+    "index.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "tests/*.mjs"
+  ],
+  "scripts": {
+    "test": "node tests/offline.mjs && node tests/apply.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/throuth/dsh-plugins.git",
+    "directory": "plugins/superagent"
+  },
+  "bugs": {
+    "url": "https://github.com/throuth/dsh-plugins/issues"
+  },
+  "homepage": "https://github.com/throuth/dsh-plugins/tree/main/plugins/superagent",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.1-rc.3": "compatible"
+      }
+    }
+  }
+}
