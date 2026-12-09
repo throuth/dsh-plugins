@@ -7,6 +7,7 @@ A small monorepo of experimental [DeepSeek Harness](https://github.com/deepseek-
 | Plugin | What it does | Status |
 |---|---|---|
 | [thinking-guard](plugins/thinking-guard/) | Folds degenerate reasoning loops out of the model-visible history | Experimental |
+| [superagent](plugins/superagent/) | Ticket state machine, router board, attention funnel, dual review and budget guard | Experimental |
 
 ## Compatibility
 
