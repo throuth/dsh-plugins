@@ -1,0 +1,13 @@
+- insert:
+    - id: thinking-guard
+      name: dsh-thinking-guard
+      # 钩子里要读 agent.session，需要 agents 服务就绪
+      inject: [ agents ]
+      config:
+        enabled: true
+        # 公开版默认只诊断，不真正折叠；看一天日志后再改成 false
+        dryRun: true
+        # 积压多时把折叠摊到多步里消化
+        maxFoldsPerSweep: 2
+        # 需要独立诊断文件时取消注释并换成你自己的路径
+        # debugFile: C:\path\to\thinking-guard.log
