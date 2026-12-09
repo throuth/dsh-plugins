@@ -5,6 +5,6 @@
     "plugins/*"
   ],
   "scripts": {
-    "test": "node plugins/thinking-guard/tests/detect.mjs"
+    "test": "node plugins/thinking-guard/tests/detect.mjs && node plugins/superagent/tests/offline.mjs && node plugins/superagent/tests/apply.mjs"
   }
 }
