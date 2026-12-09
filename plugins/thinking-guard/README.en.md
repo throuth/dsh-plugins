@@ -4,7 +4,7 @@
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin that folds degenerate reasoning loops out of the **model-visible history** while keeping the original session log intact.
 
-> Public build. `dryRun: true` is the default here: watch the logs first, then enable folding.
+> **Keep `dryRun: true` for the first run, watch the logs for a day, then switch to `false`.** The public config already defaults to `true`; setting it to `false` enables folding immediately.
 
 ## What it solves
 
