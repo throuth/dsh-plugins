@@ -101,6 +101,44 @@ function agentLabel(agent) {
   return String(header?.id || agent?.name || 'unknown')
 }
 
+/** 当前会话 id；cost-meter 的 getSessionCost 直接拿它查账。 */
+function sessionIdOf(exec) {
+  return String(exec?.agent?.session?.header?.id || '')
+}
+
+/** 可选获取 cost-meter；没装或未就绪时返回 null，不影响插件加载。 */
+function costMeterOf(ctx) {
+  try {
+    return ctx?.get?.('costMeter') ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * cost-meter 的 own 桶换算成预算口径：input + output + cacheRead + cacheWrite。
+ * reasoning 已包含在 output 里，不重复计。
+ */
+function tokensOf(cost) {
+  const own = cost?.own
+  if (!own || typeof own !== 'object') return null
+  const total = Number(own.input ?? 0) + Number(own.output ?? 0)
+    + Number(own.cacheRead ?? 0) + Number(own.cacheWrite ?? 0)
+  return Number.isFinite(total) ? Math.floor(total) : null
+}
+
+/** 读取会话当前累计 token；不可用或查询失败返回 null。 */
+async function sessionTokensOf(ctx, sessionId) {
+  if (!sessionId) return null
+  const meter = costMeterOf(ctx)
+  if (typeof meter?.getSessionCost !== 'function') return null
+  try {
+    return tokensOf(await meter.getSessionCost(sessionId))
+  } catch {
+    return null
+  }
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;',
@@ -136,6 +174,15 @@ function budgetText(budget) {
   return `${Math.round(budget.tokens / 1000)}k tokens / ${budget.minutes} 分钟`
 }
 
+/** 用量来源标注：让看板不再把“没报”伪装成“用了 0”。 */
+function tokensSourceText(ticket) {
+  const source = ticket?.result?.tokensSource ?? ticket?.budget?.tokensSource
+  if (source === 'cost-meter') return '，cost-meter 实测'
+  if (source === 'self-reported') return '，自报'
+  if (source === 'none') return '，未上报'
+  return ''
+}
+
 function ticketLine(ticket) {
   return `${ticket.id} [${ticket.status}/${ticket.priority}] ${ticket.title}`
 }
@@ -145,7 +192,7 @@ function detailText(ticket) {
     `${ticket.id} · ${STATUS_LABEL[ticket.status] || ticket.status} · ${ticket.priority}`,
     `标题：${ticket.title}`,
     `目标：${ticket.goal}`,
-    `预算：${budgetText(ticket.budget)}（已用 ${ticket.budget.usedTokens} tokens）`,
+    `预算：${budgetText(ticket.budget)}（已用 ${ticket.budget.usedTokens} tokens${tokensSourceText(ticket)}）`,
   ]
   if (ticket.acceptance?.length) lines.push(`验收：${ticket.acceptance.join('；')}`)
   if (ticket.scope?.length) lines.push(`范围：${ticket.scope.join('、')}`)
@@ -269,9 +316,13 @@ function boardHtml(title) {
   };
   var card = function (ticket) {
     var html = '<div class="card">';
+    var source = ticket.result && ticket.result.tokensSource;
+    var sourceText = source === 'cost-meter' ? ' · 实测'
+      : source === 'self-reported' ? ' · 自报'
+      : source === 'none' ? ' · 未上报' : '';
     html += '<div class="id">' + esc(ticket.id) + ' · ' + esc(ticket.priority) + '</div>';
     html += '<div class="title">' + esc(ticket.title) + '</div>';
-    html += '<div class="meta">' + esc((ticket.budget.usedTokens || 0) + ' / ' + ticket.budget.tokens + ' tokens') + '</div>';
+    html += '<div class="meta">' + esc((ticket.budget.usedTokens || 0) + ' / ' + ticket.budget.tokens + ' tokens' + sourceText) + '</div>';
     if (ticket.claimedBy) html += '<div class="meta">执行人：' + esc(ticket.claimedBy.name) + '</div>';
     if (ticket.blocked) html += '<div class="block">' + esc(ticket.blocked.reason) + '</div>';
     if (ticket.result && ticket.result.summary) html += '<div class="meta">' + esc(ticket.result.summary) + '</div>';
@@ -500,7 +551,10 @@ export function apply(ctx) {
       if (denied) return denied
       try {
         const worker = String(args.worker || '').trim() || agentLabel(exec?.agent)
-        const ticket = await store.claim(args.id, worker)
+        // 认领时拍下 cost-meter 基线，报告时用差值算这一单的真实用量。
+        const sessionId = sessionIdOf(exec)
+        const baselineTokens = await sessionTokensOf(ctx, sessionId)
+        const ticket = await store.claim(args.id, worker, { sessionId, baselineTokens })
         return {
           ok: true,
           id: ticket.id,
@@ -516,6 +570,7 @@ export function apply(ctx) {
   registerTool({
     name: 'ticket_report',
     description: '交工单报告：working → review。必须给 summary 和至少一条 evidence（真实跑过的命令/测试/文件路径）。'
+      + 'usedTokens 省略时自动取 cost-meter 实测差值；实测和自报都没有会被拒绝。'
       + '超出预算会直接 blocked；做不下去时传 blockedReason，由 Router/人决定。',
     parameters: {
       type: 'object',
@@ -533,7 +588,7 @@ export function apply(ctx) {
           items: { type: 'string' },
           description: '改了哪些文件。',
         },
-        usedTokens: { type: 'number', description: '实际 token 用量估算。' },
+        usedTokens: { type: 'number', description: '实际 token 用量；省略时自动取 cost-meter 实测差值，取不到则必填（blocked 报告可省略）。' },
         spentMinutes: { type: 'number', description: '实际耗时分钟；省略则按 claim 时间算。' },
         blockedReason: { type: 'string', description: '做不下去的原因；传了就转 blocked。' },
         blockedNeed: { type: 'string', description: '需要人提供什么。' },
@@ -559,7 +614,19 @@ export function apply(ctx) {
       const denied = guard('ticket_report', exec)
       if (denied) return denied
       try {
-        const ticket = await store.report(args.id, args)
+        const payload = { ...args }
+        if (payload.usedTokens == null && payload.tokens == null) {
+          // 没自报就查 cost-meter：认领时的基线到现在的差值。
+          const claimed = store.getSync(args.id)?.claimedBy
+          const current = claimed?.sessionId && claimed?.baselineTokens != null
+            ? await sessionTokensOf(ctx, claimed.sessionId)
+            : null
+          if (current != null) {
+            payload.usedTokens = Math.max(0, current - claimed.baselineTokens)
+            payload.tokensSource = 'cost-meter'
+          }
+        }
+        const ticket = await store.report(args.id, payload)
         if (ticket.status === 'blocked') {
           return {
             ok: true,
@@ -570,7 +637,7 @@ export function apply(ctx) {
         return {
           ok: true,
           id: ticket.id,
-          message: `${ticket.id} 已交复核（review）。请另一个 worker 做独立复核，执行人可先自审。`,
+          message: `${ticket.id} 已交复核（review，${ticket.budget.usedTokens} tokens${tokensSourceText(ticket)}）。请另一个 worker 做独立复核，执行人可先自审。`,
         }
       } catch (error) {
         return { ok: false, message: String(error?.message || error) }
