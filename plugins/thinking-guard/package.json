@@ -1,6 +1,7 @@
 {
   "name": "dsh-thinking-guard",
   "version": "0.1.0",
+  "private": true,
   "description": "Folds degenerate reasoning loops out of the model-visible history (DeepSeek Harness plugin).",
   "type": "module",
   "main": "lib/thinking-guard.mjs",
@@ -44,6 +45,11 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.1-rc.3": "compatible"
+      }
     }
   }
 }
