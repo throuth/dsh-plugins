@@ -369,11 +369,18 @@ export function createStore(options = {}) {
       return mutate((state, emit) => createSync(state, input, emit))
     },
 
-    async claim(id, worker) {
+    async claim(id, worker, meta = {}) {
       return mutate((state, emit) => {
         const ticket = need(state, id)
         assertTransition(ticket, 'working')
-        ticket.claimedBy = { name: String(worker || '').trim() || 'unknown', at: nowIso() }
+        ticket.claimedBy = {
+          name: String(worker || '').trim() || 'unknown',
+          at: nowIso(),
+        }
+        // cost-meter 实测用量的起点：认领时记录会话 id 和当前累计 token。
+        if (isNonEmptyString(meta?.sessionId)) ticket.claimedBy.sessionId = meta.sessionId.trim()
+        const baseline = Number(meta?.baselineTokens)
+        ticket.claimedBy.baselineTokens = Number.isFinite(baseline) && baseline >= 0 ? Math.floor(baseline) : null
         ticket.budget.startedAt = nowIso()
         ticket.budget.endedAt = null
         move(ticket, 'working', ticket.claimedBy.name, 'claimed')
@@ -394,22 +401,28 @@ export function createStore(options = {}) {
         const files = asStringArray(payload.files)
         const spentRaw = Number(payload.spentMinutes ?? payload.minutes)
         const tokenRaw = Number(payload.usedTokens ?? payload.tokens)
+        const hasTokens = Number.isFinite(tokenRaw) && tokenRaw >= 0
         const minutes = Number.isFinite(spentRaw) && spentRaw >= 0
           ? spentRaw
           : (ticket.budget.startedAt
             ? Math.max(0, (Date.now() - Date.parse(ticket.budget.startedAt)) / 60000)
             : 0)
-        const usedTokens = Number.isFinite(tokenRaw) && tokenRaw >= 0 ? Math.floor(tokenRaw) : 0
+        const usedTokens = hasTokens ? Math.floor(tokenRaw) : 0
+        const tokensSource = hasTokens
+          ? (isNonEmptyString(payload.tokensSource) ? payload.tokensSource.trim() : 'self-reported')
+          : 'none'
 
         ticket.result = {
           summary,
           evidence,
           files,
           usedTokens,
+          tokensSource,
           minutes: round1(minutes),
           at: nowIso(),
         }
         ticket.budget.usedTokens = usedTokens
+        ticket.budget.tokensSource = tokensSource
         ticket.budget.endedAt = nowIso()
 
         if (isNonEmptyString(payload.blockedReason)) {
@@ -442,6 +455,11 @@ export function createStore(options = {}) {
           move(ticket, 'blocked', by, 'scope_violation')
           emit('ticket.blocked', ticket, { reason: 'scope_violation' })
           return ticket
+        }
+
+        // 预算必须靠实测或显式自报：两者都没有时拒绝，避免“已用 0 tokens”空转。
+        if (!hasTokens) {
+          throw new Error('report 缺少 usedTokens：未取到 cost-meter 实测用量时必须显式上报（blocked 报告可省略）')
         }
 
         const overTokens = usedTokens > ticket.budget.tokens
