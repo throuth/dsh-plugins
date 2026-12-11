@@ -28,7 +28,10 @@
 ### 预算
 
 - 默认 `60k tokens / 30 分钟`，建单时可覆盖。
-- `ticket_claim` 开始计时；`ticket_report` 必须报 `usedTokens` 与实际耗时。
+- `ticket_claim` 开始计时，并记录 cost-meter 的会话 token 基线（`claimedBy.sessionId` / `baselineTokens`）。
+- `ticket_report` 省略 `usedTokens` 时，自动取 cost-meter 同一会话的当前累计值减基线，`tokensSource` 记为 `cost-meter`；cost-meter 不可用时必须显式上报（记为 `self-reported`）。
+- blocked 报告可省略用量，记为 `none`，不会被当成“真实消耗 0”。
+- 用量口径：`input + output + cacheRead + cacheWrite`；`reasoning` 已包含在 `output` 里，不重复计。
 - 超预算不进入 `review`，直接 `blocked`，原因 `budget_exceeded`。是否追加由人决定。
 
 ### 双审
@@ -121,7 +124,9 @@ node tests/apply.mjs     # 工具注册 / 路由 / 提示词 / worker 门控
 ## 它不解决什么
 
 - 不是通用多 agent 框架；它依赖 DSH 的工具、提示词和 Agent Team。
-- 不是 token 计量器：预算由 worker 自报，高风险管理应由人 `block` 或不做自动派发。
+- 预算走 cost-meter 实测差值，但口径是“体积”不是“成本”：`input + output + cacheRead + cacheWrite` 一起算；缓存读单价低但量大，额度会先于费用耗尽。要按钱卡，得先换算成等效成本。
+- 同一会话连认两张工单会重复计量：`baselineTokens` 在 claim 时按会话拍下，两张单各自 report 都会把重叠区间算进去；worker 各开各的会话不会遇到。
+- cost-meter 不可用时退化为自报，仍可能虚报；高风险管理（删除、发布、权限、记忆）应由人 `block` 或不做自动派发。
 - 不是调度器：没有心跳、轮询或 cron，工单靠工具调用和人工操作推进。
 - 不是文件系统沙箱：`scope` 是事后拦截，`files` 是自述，不能当审计证据。
 - 没有 worktree 锁：Agent Team 的 teammate 共享同一个 checkout，会改代码的工单需要串行（由 `maxParallelWorkers` 控制）。
