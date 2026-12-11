@@ -23,7 +23,10 @@ Illegal transitions throw; they never silently change state.
 ### Budget
 
 - Default `60k tokens / 30 minutes`; overridable per ticket.
-- The timer starts at `ticket_claim`; `ticket_report` must include `usedTokens` and elapsed time.
+- The timer starts at `ticket_claim`, which also records the cost-meter baseline for the session (`claimedBy.sessionId` / `baselineTokens`).
+- If `ticket_report` omits `usedTokens`, it is derived from the session's current cost-meter total minus the baseline, with `tokensSource = "cost-meter"`. If cost-meter is unavailable, `usedTokens` is required and recorded as `"self-reported"`.
+- Blocked reports may omit usage; it is recorded as `"none"` instead of masquerading as 0.
+- Usage is `input + output + cacheRead + cacheWrite`; `reasoning` is already included in `output` and is not counted twice.
 - Going over budget skips `review` and goes straight to `blocked` with `budget_exceeded`. Extending is a human decision.
 
 ### Dual review
@@ -116,7 +119,9 @@ Tests use temporary data directories and do not touch `~/.dsh/superagent/`.
 ## What it does not solve
 
 - It is not a generic multi-agent framework; it depends on DSH tools, prompts, and optionally Agent Team.
-- It is not a token meter: budgets are self-reported. High-risk operations should be blocked or kept manual.
+- Budgets use the cost-meter delta, but measure volume rather than money: `input + output + cacheRead + cacheWrite` are summed, so cheap cache reads can exhaust the quota before the spend does.
+- Claiming two tickets in the same session double-counts the overlapping interval, because the baseline is taken per session at claim time. Workers with their own sessions do not hit this.
+- When cost-meter is unavailable the budget falls back to self-reported usage. High-risk operations should still be blocked or kept manual.
 - It is not a scheduler: no heartbeat, polling, or cron. Tickets advance through tool calls and human actions.
 - It is not a filesystem sandbox: `scope` is post-hoc, and `files` is self-reported.
 - It has no worktree lock: Agent Team teammates share one checkout; code-changing tickets must be serialized (controlled by `maxParallelWorkers`).
