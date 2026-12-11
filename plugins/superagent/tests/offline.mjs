@@ -35,8 +35,15 @@ passes('queued 直接 report 被状态机拒绝')
 const claimed = await store.claim(t1.id, 'alice')
 assert.equal(claimed.status, 'working')
 assert.ok(claimed.budget.startedAt)
+assert.equal(claimed.claimedBy.baselineTokens, null)
 await assert.rejects(() => store.claim(t1.id, 'bob'), /不允许的状态流转/)
-passes('claim 只接受 queued，重复认领被拒绝')
+
+const meterClaim = await store.create({ title: '实测基线', goal: '记录 claim 元数据' })
+const meterClaimed = await store.claim(meterClaim.id, 'meter-worker', { sessionId: 's-001', baselineTokens: 1000 })
+assert.equal(meterClaimed.claimedBy.sessionId, 's-001')
+assert.equal(meterClaimed.claimedBy.baselineTokens, 1000)
+await store.cancel(meterClaim.id, '测试清理', 'lead')
+passes('claim 记录 cost-meter 基线（sessionId + baselineTokens），未传时为 null')
 
 // 4. 没有 evidence 不能进 review
 await assert.rejects(
@@ -45,6 +52,14 @@ await assert.rejects(
 )
 assert.equal(store.getSync(t1.id).status, 'working')
 passes('无证据 report 被拒绝，状态仍是 working')
+
+// 4b. 既没实测也没自报用量 → 拒绝，避免“已用 0 tokens”空转
+await assert.rejects(
+  () => store.report(t1.id, { summary: '做完了', evidence: ['echo ok'], spentMinutes: 1 }),
+  /缺少 usedTokens/,
+)
+assert.equal(store.getSync(t1.id).status, 'working')
+passes('缺 usedTokens 的 report 被拒绝，状态仍是 working')
 
 // 5. 正常报告 → review
 const reported = await store.report(t1.id, {
@@ -56,7 +71,8 @@ const reported = await store.report(t1.id, {
 })
 assert.equal(reported.status, 'review')
 assert.equal(reported.result.evidence.length, 1)
-passes('working + 证据 → review')
+assert.equal(reported.result.tokensSource, 'self-reported')
+passes('working + 证据 → review，自报用量标记为 self-reported')
 
 // 6. 自审只记录，不结束
 const selfReviewed = await store.review(t1.id, { reviewer: 'alice', verdict: 'approve' })
@@ -106,6 +122,19 @@ const blocked = await store.report(t2.id, {
 assert.equal(blocked.status, 'blocked')
 assert.equal(blocked.blocked.reason, 'budget_exceeded')
 passes('超预算报告直接 blocked，不自动追加')
+
+// 9b. blocked 报告允许省略用量，但明确标成 none，不算成真实消耗 0
+const t4 = await store.create({ title: '卡住的活', goal: '验证 blocked 省略用量' })
+await store.claim(t4.id, 'ivy')
+const blockedNoTokens = await store.report(t4.id, {
+  blockedReason: '缺权限',
+  blockedNeed: '需要开通写权限',
+})
+assert.equal(blockedNoTokens.status, 'blocked')
+assert.equal(blockedNoTokens.result.tokensSource, 'none')
+assert.equal(blockedNoTokens.budget.usedTokens, 0)
+await store.cancel(t4.id, '测试清理', 'lead')
+passes('blocked 报告可省略 usedTokens，来源记为 none')
 
 // 10. 注意力漏斗只挑 blocked / review / 超时
 let attention = store.summarySync().attention
